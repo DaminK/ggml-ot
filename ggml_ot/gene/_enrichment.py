@@ -60,7 +60,8 @@ def top_ranked(
     Returns
     -------
     np.ndarray
-        Array of shape ``(n_components, n_genes)`` with gene names.
+        Array of shape ``(n_components, n_genes)`` with gene names, ordered
+        from the largest to the smallest contribution.
     """
     component_indices = _normalize_component_ids(adata, components) - 1  # convert to zero-based indices
 
@@ -74,10 +75,7 @@ def top_ranked(
         elif up_regulated == down_regulated:
             gene_regulation = np.abs(gene_regulation)
 
-        top_genes[row, :] = gene_name[np.argsort(gene_regulation)[-n_genes:]]
-
-    if down_regulated and not up_regulated:
-        top_genes = np.flip(top_genes, axis=1)
+        top_genes[row, :] = gene_name[np.argsort(-gene_regulation, kind="stable")[:n_genes]]
 
     return top_genes
 
@@ -92,6 +90,8 @@ def enrichment(
     ordered=False,
     alpha=0.05,
     organism="hsapiens",
+    sources: list[str] | None = None,
+    max_gene_set_size: int | None = None,
     max_terms: int | None = None,
     log_axis=False,
     orient="v",
@@ -126,9 +126,16 @@ def enrichment(
         Threshold for significance in enrichment
     organism
         Organism ID for g:Profiler
+    sources
+        g:Profiler data sources to test, e.g. ``["GO:BP", "REAC", "WP"]``.
+        ``None`` tests all sources.
+    max_gene_set_size
+        Hide terms annotated to more genes than this (g:Profiler ``term_size``),
+        e.g. broad terms such as "developmental process". Applied after testing,
+        so p-values are unchanged. ``None`` shows terms of any size.
     max_terms
-        Maximum number of enriched terms shown per component. ``None``
-        shows all enriched terms.
+        Maximum number of enriched terms shown per component, counted after
+        ``max_gene_set_size`` is applied. ``None`` shows all enriched terms.
     log_axis
         Whether to plot ``-log10(p_value)`` instead of raw p-values.
     orient
@@ -194,8 +201,11 @@ def enrichment(
                 ordered=ordered,
                 user_threshold=alpha,
                 organism=organism,
+                sources=list(sources) if sources is not None else [],
             )
             enrich["neg_log10_p_value"] = -np.log10(enrich["p_value"])
+            if max_gene_set_size is not None:
+                enrich = enrich[enrich["term_size"] <= max_gene_set_size]
             if max_terms is not None:
                 enrich = enrich.head(max_terms)
             if wrap_width is not None:
